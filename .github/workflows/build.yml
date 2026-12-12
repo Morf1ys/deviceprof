@@ -1,0 +1,49 @@
+name: Build deb
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      THEOS: ${{ github.workspace }}/theos
+    steps:
+      - name: Project
+        uses: actions/checkout@v4
+        with:
+          path: project
+
+      - name: Theos
+        uses: actions/checkout@v4
+        with:
+          repository: theos/theos
+          path: theos
+          submodules: recursive
+
+      - name: iOS SDK
+        uses: actions/checkout@v4
+        with:
+          repository: theos/sdks
+          path: sdks
+          sparse-checkout: iPhoneOS16.5.sdk
+
+      - name: Tools and toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fakeroot
+          cp -r sdks/iPhoneOS16.5.sdk "$THEOS/sdks/"
+          mkdir -p "$THEOS/toolchain"
+          curl -fsSL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz | tar -xJ -C "$THEOS/toolchain"
+
+      - name: Build
+        working-directory: project
+        run: make package FINALPACKAGE=1
+
+      - name: Upload deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: deviceprof-deb
+          path: project/packages/*.deb
+          if-no-files-found: error
