@@ -43,6 +43,11 @@ static NSString *const kCellIdentifier = @"Cell";
     return @"Actions";
 }
 
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    if (section == 2) return @"Після змін повністю закрийте вибрані програми та відкрийте знову.";
+    return nil;
+}
+
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:kCellIdentifier];
     if (!cell) {
@@ -68,7 +73,7 @@ static NSString *const kCellIdentifier = @"Cell";
     } else if (indexPath.section == 1) {
         if (indexPath.row == 0) {
             cell.textLabel.text = @"Device Model";
-            cell.detailTextLabel.text = self.profileManager.selectedModel;
+            cell.detailTextLabel.text = [ProfileManager modelNames][self.profileManager.selectedModel];
         } else {
             cell.textLabel.text = @"iOS Version";
             cell.detailTextLabel.text = self.profileManager.selectedVersion;
@@ -134,7 +139,9 @@ static NSString *const kCellIdentifier = @"Cell";
 
     NSArray *keys = [options.allKeys sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
     for (NSString *key in keys) {
-        [alert addAction:[UIAlertAction actionWithTitle:key
+        NSString *name = [ProfileManager modelNames][key];
+        NSString *label = name ? [NSString stringWithFormat:@"%@ (%@)", name, key] : key;
+        [alert addAction:[UIAlertAction actionWithTitle:label
                                                   style:UIAlertActionStyleDefault
                                                 handler:^(UIAlertAction *action) {
             handler(key);

@@ -1,6 +1,6 @@
 Package: com.jailbreak.deviceprofile
 Name: DeviceProfile
-Version: 1.0.0
+Version: 1.1.0
 Architecture: iphoneos-arm64
 Description: Device profile tweak
 Maintainer: Artem

@@ -24,11 +24,43 @@ static NSString *const kProfilePath = @"/var/jb/var/mobile/Library/Preferences/c
             @"iPhone12,1": @"N104AP",
             @"iPhone13,2": @"D53gAP",
             @"iPhone14,2": @"D63AP",
+            @"iPhone14,5": @"D17AP",
+            @"iPhone14,7": @"D27AP",
             @"iPhone15,2": @"D73AP",
-            @"iPhone15,3": @"D74AP"
+            @"iPhone15,3": @"D74AP",
+            @"iPhone15,4": @"D37AP",
+            @"iPhone16,1": @"D83AP",
+            @"iPhone16,2": @"D84AP",
+            @"iPhone17,1": @"D93AP",
+            @"iPhone17,2": @"D94AP",
+            @"iPhone17,3": @"D47AP"
         };
     });
     return boards;
+}
+
++ (NSDictionary<NSString *, NSString *> *)modelNames {
+    static NSDictionary *names;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        names = @{
+            @"iPhone11,8": @"iPhone XR",
+            @"iPhone12,1": @"iPhone 11",
+            @"iPhone13,2": @"iPhone 12",
+            @"iPhone14,2": @"iPhone 13 Pro",
+            @"iPhone14,5": @"iPhone 13",
+            @"iPhone14,7": @"iPhone 14",
+            @"iPhone15,2": @"iPhone 14 Pro",
+            @"iPhone15,3": @"iPhone 14 Pro Max",
+            @"iPhone15,4": @"iPhone 15",
+            @"iPhone16,1": @"iPhone 15 Pro",
+            @"iPhone16,2": @"iPhone 15 Pro Max",
+            @"iPhone17,1": @"iPhone 16 Pro",
+            @"iPhone17,2": @"iPhone 16 Pro Max",
+            @"iPhone17,3": @"iPhone 16"
+        };
+    });
+    return names;
 }
 
 + (NSDictionary<NSString *, NSString *> *)versionBuilds {
@@ -40,7 +72,14 @@ static NSString *const kProfilePath = @"/var/jb/var/mobile/Library/Preferences/c
             @"17.1": @"21B74",
             @"17.2": @"21C62",
             @"17.3": @"21D50",
-            @"17.4": @"21E219"
+            @"17.4": @"21E219",
+            @"18.0": @"22A3354",
+            @"18.1": @"22B83",
+            @"18.2": @"22C152",
+            @"18.3": @"22D63",
+            @"18.4": @"22E240",
+            @"18.5": @"22F76",
+            @"18.6": @"22G86"
         };
     });
     return builds;
@@ -68,7 +107,10 @@ static NSString *const kProfilePath = @"/var/jb/var/mobile/Library/Preferences/c
 
 - (void)loadProfile {
     NSDictionary *profile = [NSDictionary dictionaryWithContentsOfFile:kProfilePath];
-    if (!profile) return;
+    if (!profile) {
+        NSLog(@"[DeviceProfile] немає доступних налаштувань: %@", kProfilePath);
+        return;
+    }
 
     NSString *model = profile[@"model"];
     if ([model isKindOfClass:[NSString class]] && [ProfileManager modelBoards][model]) {

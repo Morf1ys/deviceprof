@@ -11,6 +11,7 @@
 
 + (instancetype)sharedManager;
 + (NSDictionary<NSString *, NSString *> *)modelBoards;
++ (NSDictionary<NSString *, NSString *> *)modelNames;
 + (NSDictionary<NSString *, NSString *> *)versionBuilds;
 
 - (void)loadProfile;
