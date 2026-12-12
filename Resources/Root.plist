@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>PrefBundleIdentifier</key>
+    <string>com.jailbreak.deviceprofile</string>
+    <key>Title</key>
+    <string>Device Profile</string>
+    <key>Items</key>
+    <array>
+        <dict>
+            <key>Type</key>
+            <string>PSGroupSpecifier</string>
+            <key>Title</key>
+            <string>Spoofing Status</string>
+        </dict>
+        <dict>
+            <key>Type</key>
+            <string>PSSwitchSpecifier</string>
+            <key>Title</key>
+            <string>Enable Spoofing</string>
+            <key>Key</key>
+            <string>spoofing</string>
+            <key>DefaultValue</key>
+            <false/>
+        </dict>
+        <dict>
+            <key>Type</key>
+            <string>PSGroupSpecifier</string>
+            <key>Title</key>
+            <string>Device Profile</string>
+        </dict>
+        <dict>
+            <key>Type</key>
+            <string>PSListSpecifier</string>
+            <key>Title</key>
+            <string>Device Model</string>
+            <key>Key</key>
+            <string>model</string>
+            <key>DefaultValue</key>
+            <string>iPhone11,8</string>
+            <key>Values</key>
+            <array>
+                <string>iPhone11,8</string>
+                <string>iPhone12,1</string>
+                <string>iPhone13,2</string>
+                <string>iPhone14,2</string>
+                <string>iPhone15,2</string>
+                <string>iPhone15,3</string>
+            </array>
+            <key>Titles</key>
+            <array>
+                <string>iPhone X</string>
+                <string>iPhone 11</string>
+                <string>iPhone 12</string>
+                <string>iPhone 13</string>
+                <string>iPhone 14</string>
+                <string>iPhone 15</string>
+            </array>
+        </dict>
+        <dict>
+            <key>Type</key>
+            <string>PSListSpecifier</string>
+            <key>Title</key>
+            <string>iOS Version</string>
+            <key>Key</key>
+            <string>version</string>
+            <key>DefaultValue</key>
+            <string>16.7.16</string>
+            <key>Values</key>
+            <array>
+                <string>16.7.16</string>
+                <string>17.0</string>
+                <string>17.1</string>
+                <string>17.2</string>
+                <string>17.3</string>
+                <string>17.4</string>
+            </array>
+            <key>Titles</key>
+            <array>
+                <string>16.7.16</string>
+                <string>17.0</string>
+                <string>17.1</string>
+                <string>17.2</string>
+                <string>17.3</string>
+                <string>17.4</string>
+            </array>
+        </dict>
+        <dict>
+            <key>Type</key>
+            <string>PSGroupSpecifier</string>
+            <key>Title</key>
+            <string>Actions</string>
+        </dict>
+        <dict>
+            <key>Type</key>
+            <string>PSButtonSpecifier</string>
+            <key>Title</key>
+            <string>Reset to Defaults</string>
+            <key>Action</key>
+            <string>reset_profile</string>
+        </dict>
+    </array>
+</dict>
+</plist>
