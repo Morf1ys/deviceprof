@@ -6,6 +6,65 @@
 @property (nonatomic, strong) ProfileManager *profileManager;
 @end
 
+#pragma mark - Генератори випадкових значень у правильному форматі
+
+static NSString *DPRandomHexString(NSUInteger length, BOOL uppercase) {
+    NSString *digits = uppercase ? @"0123456789ABCDEF" : @"0123456789abcdef";
+    NSMutableString *result = [NSMutableString stringWithCapacity:length];
+    for (NSUInteger i = 0; i < length; i++) {
+        uint32_t idx = arc4random_uniform((uint32_t)digits.length);
+        [result appendFormat:@"%C", [digits characterAtIndex:idx]];
+    }
+    return result;
+}
+
+// Apple-подібний серійний номер: 12 символів, без неоднозначних I/O/0/1.
+static NSString *DPRandomSerialNumber(void) {
+    NSString *charset = @"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    NSMutableString *result = [NSMutableString stringWithCapacity:12];
+    for (NSUInteger i = 0; i < 12; i++) {
+        uint32_t idx = arc4random_uniform((uint32_t)charset.length);
+        [result appendFormat:@"%C", [charset characterAtIndex:idx]];
+    }
+    return result;
+}
+
+// Коректний IMEI (15 цифр) з дійсною контрольною цифрою за алгоритмом Луна.
+static NSString *DPRandomIMEI(void) {
+    int digits[15];
+    for (int i = 0; i < 14; i++) {
+        digits[i] = (int)arc4random_uniform(10);
+    }
+    int sum = 0;
+    for (int i = 0; i < 14; i++) {
+        int d = digits[i];
+        if (i % 2 == 1) {
+            d *= 2;
+            if (d > 9) d -= 9;
+        }
+        sum += d;
+    }
+    digits[14] = (10 - (sum % 10)) % 10;
+
+    NSMutableString *result = [NSMutableString stringWithCapacity:15];
+    for (int i = 0; i < 15; i++) {
+        [result appendFormat:@"%d", digits[i]];
+    }
+    return result;
+}
+
+// MAC-адреса з увімкненим бітом "локально адмініструється", щоб не збігатися
+// з реальними адресами виробників.
+static NSString *DPRandomMACAddress(void) {
+    uint8_t bytes[6];
+    for (int i = 0; i < 6; i++) {
+        bytes[i] = (uint8_t)arc4random_uniform(256);
+    }
+    bytes[0] = (uint8_t)((bytes[0] & 0xFC) | 0x02);
+    return [NSString stringWithFormat:@"%02X:%02X:%02X:%02X:%02X:%02X",
+            bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5]];
+}
+
 @implementation SettingsController
 
 static NSString *const kCellIdentifier = @"Cell";
@@ -154,7 +213,7 @@ typedef NS_ENUM(NSInteger, DPIdentifierRow) {
     } else if (indexPath.section == 2) {
         [self.navigationController pushViewController:[[AppListController alloc] init] animated:YES];
     } else if (indexPath.section == 3) {
-        [self showIdentifierEditorForRow:(DPIdentifierRow)indexPath.row];
+        [self showIdentifierOptionsForRow:(DPIdentifierRow)indexPath.row indexPath:indexPath];
     } else if (indexPath.section == 4) {
         [self resetProfile];
     }
@@ -166,6 +225,59 @@ typedef NS_ENUM(NSInteger, DPIdentifierRow) {
 }
 
 #pragma mark - Identifiers
+
+- (NSString *)randomValueForIdentifierRow:(DPIdentifierRow)row {
+    switch (row) {
+        case DPIdentifierRowSerial: return DPRandomSerialNumber();
+        case DPIdentifierRowUDID: return DPRandomHexString(40, NO);
+        case DPIdentifierRowIDFV: return [[NSUUID UUID] UUIDString];
+        case DPIdentifierRowIMEI: return DPRandomIMEI();
+        case DPIdentifierRowMAC: return DPRandomMACAddress();
+        default: return @"";
+    }
+}
+
+- (void)showIdentifierOptionsForRow:(DPIdentifierRow)row indexPath:(NSIndexPath *)indexPath {
+    NSString *label = [self labelForIdentifierRow:row];
+    NSString *currentValue = [self valueForIdentifierRow:row];
+
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:label
+                                                                    message:currentValue.length ? currentValue : @"Not set"
+                                                             preferredStyle:UIAlertControllerStyleActionSheet];
+
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Generate Random"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) {
+        NSString *value = [self randomValueForIdentifierRow:row];
+        [self setValue:value forIdentifierRow:row];
+        [self.profileManager saveProfile];
+        [self.tableView reloadData];
+    }]];
+
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Enter Manually"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) {
+        [self showIdentifierEditorForRow:row];
+    }]];
+
+    if (currentValue.length > 0) {
+        [sheet addAction:[UIAlertAction actionWithTitle:@"Clear"
+                                                  style:UIAlertActionStyleDestructive
+                                                handler:^(UIAlertAction *action) {
+            [self setValue:@"" forIdentifierRow:row];
+            [self.profileManager saveProfile];
+            [self.tableView reloadData];
+        }]];
+    }
+
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+
+    UITableViewCell *cell = [self.tableView cellForRowAtIndexPath:indexPath];
+    sheet.popoverPresentationController.sourceView = cell;
+    sheet.popoverPresentationController.sourceRect = cell.bounds;
+
+    [self presentViewController:sheet animated:YES completion:nil];
+}
 
 - (void)showIdentifierEditorForRow:(DPIdentifierRow)row {
     NSString *label = [self labelForIdentifierRow:row];
