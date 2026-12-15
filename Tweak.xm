@@ -8,11 +8,57 @@
 #import <errno.h>
 #import <string.h>
 #import <dlfcn.h>
+#import <ifaddrs.h>
+#import <net/if_dl.h>
 #import <WebKit/WebKit.h>
 #if __has_feature(ptrauth_calls)
 #import <ptrauth.h>
 #endif
 #import "ProfileManager.h"
+
+// Текстовий лог-файл твіка: дозволяє переглянути роботу спуфінгу без
+// системного логування (яке на деяких джейлбрейках/версіях iOS не працює
+// в терміналі). Відкривається у Filza як звичайний текстовий файл.
+//
+// У цей файл пишеться КОЖЕН запит програми до відомих нам полів
+// ідентифікації (модель, версія, серійний номер, UDID, IDFV, IMEI, MAC) —
+// разом з позначкою "ПІДМІНЕНО" чи "оригінал (не підмінюється)". Так можна
+// точно побачити, які саме дані програма питає під час логіну/авторизації
+// і які з них твік наразі не замінює.
+static NSString *const kLogPath = @"/var/jb/var/mobile/Library/Logs/DeviceProfile.log";
+
+static void DPLog(NSString *format, ...) {
+    va_list args;
+    va_start(args, format);
+    NSString *message = [[NSString alloc] initWithFormat:format arguments:args];
+    va_end(args);
+
+    NSLog(@"%@", message);
+
+    @try {
+        NSDateFormatter *formatter = [[NSDateFormatter alloc] init];
+        formatter.dateFormat = @"yyyy-MM-dd HH:mm:ss";
+        NSString *line = [NSString stringWithFormat:@"%@ %@\n",
+                          [formatter stringFromDate:[NSDate date]], message];
+        NSData *data = [line dataUsingEncoding:NSUTF8StringEncoding];
+
+        NSFileManager *fm = [NSFileManager defaultManager];
+        NSString *dir = [kLogPath stringByDeletingLastPathComponent];
+        [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+        if (![fm fileExistsAtPath:kLogPath]) {
+            [fm createFileAtPath:kLogPath contents:nil attributes:nil];
+        }
+
+        NSFileHandle *handle = [NSFileHandle fileHandleForWritingAtPath:kLogPath];
+        if (handle) {
+            [handle seekToEndOfFile];
+            [handle writeData:data];
+            [handle closeFile];
+        }
+    } @catch (NSException *exception) {
+        // не даємо проблемі з логуванням завадити роботі самого твіка
+    }
+}
 
 // значення кешуються один раз у %ctor, щоб у C-хуках не викликати Objective-C
 static char gModel[32];
@@ -21,6 +67,15 @@ static char gVersion[16];
 static char gBuild[16];
 static char gRelease[16]; // версія ядра Darwin
 static char gName[32];
+
+// ідентифікатори пристрою (порожній рядок = не підмінювати це поле)
+static char gSerial[32];
+static char gUdid[48];
+static char gImei[20];
+static NSString *gIdfvString;
+
+static uint8_t gMacBytes[6];
+static BOOL gMacValid = NO;
 
 static int writeSysctlString(const char *str, void *oldp, size_t *oldlenp) {
     size_t len = strlen(str) + 1;
@@ -44,11 +99,18 @@ static int (*orig_sysctlbyname)(const char *, void *, size_t *, void *, size_t);
 static int hooked_sysctlbyname(const char *name, void *oldp, size_t *oldlenp, void *newp, size_t newlen) {
     if (name && !newp) {
         const char *value = NULL;
-        if (strcmp(name, "hw.machine") == 0 || strcmp(name, "hw.product") == 0) value = gModel;
-        else if (strcmp(name, "hw.model") == 0) value = gBoard;
-        else if (strcmp(name, "kern.osproductversion") == 0) value = gVersion;
-        else if (strcmp(name, "kern.osversion") == 0) value = gBuild;
-        else if (strcmp(name, "kern.osrelease") == 0) value = gRelease;
+        BOOL known = NO;
+        if (strcmp(name, "hw.machine") == 0 || strcmp(name, "hw.product") == 0) { value = gModel; known = YES; }
+        else if (strcmp(name, "hw.model") == 0) { value = gBoard; known = YES; }
+        else if (strcmp(name, "kern.osproductversion") == 0) { value = gVersion; known = YES; }
+        else if (strcmp(name, "kern.osversion") == 0) { value = gBuild; known = YES; }
+        else if (strcmp(name, "kern.osrelease") == 0) { value = gRelease; known = YES; }
+        else if (strcmp(name, "hw.serialnumber") == 0) { value = gSerial; known = YES; }
+
+        if (known) {
+            DPLog(@"[DeviceProfile] sysctlbyname(%s) -> %s", name,
+                  (value && value[0]) ? "ПІДМІНЕНО" : "оригінал (не підмінюється)");
+        }
 
         if (value && value[0]) return writeSysctlString(value, oldp, oldlenp);
     }
@@ -87,9 +149,18 @@ static int hooked_uname(struct utsname *u) {
 static CFTypeRef (*orig_IORegistryEntryCreateCFProperty)(io_registry_entry_t, CFStringRef, CFAllocatorRef, IOOptionBits);
 
 static CFTypeRef hooked_IORegistryEntryCreateCFProperty(io_registry_entry_t entry, CFStringRef key, CFAllocatorRef allocator, IOOptionBits options) {
-    if (key && gModel[0] && CFEqual(key, CFSTR("model")) &&
-        IOObjectConformsTo(entry, "IOPlatformExpertDevice")) {
-        return CFDataCreate(allocator, (const UInt8 *)gModel, strlen(gModel) + 1);
+    if (key && IOObjectConformsTo(entry, "IOPlatformExpertDevice")) {
+        if (gModel[0] && CFEqual(key, CFSTR("model"))) {
+            return CFDataCreate(allocator, (const UInt8 *)gModel, strlen(gModel) + 1);
+        }
+        if (gSerial[0] && CFEqual(key, CFSTR("IOPlatformSerialNumber"))) {
+            DPLog(@"[DeviceProfile] IOKit(IOPlatformSerialNumber) -> ПІДМІНЕНО");
+            return CFStringCreateWithCString(kCFAllocatorDefault, gSerial, kCFStringEncodingUTF8);
+        }
+        if (gUdid[0] && CFEqual(key, CFSTR("IOPlatformUUID"))) {
+            DPLog(@"[DeviceProfile] IOKit(IOPlatformUUID) -> ПІДМІНЕНО");
+            return CFStringCreateWithCString(kCFAllocatorDefault, gUdid, kCFStringEncodingUTF8);
+        }
     }
     return orig_IORegistryEntryCreateCFProperty(entry, key, allocator, options);
 }
@@ -103,14 +174,28 @@ static CFTypeRef spoofedGestalt(CFStringRef key) {
     else if (CFEqual(key, CFSTR("ProductVersion"))) value = gVersion;
     else if (CFEqual(key, CFSTR("BuildVersion"))) value = gBuild;
     else if (CFEqual(key, CFSTR("marketing-name"))) value = gName;
+    else if (CFEqual(key, CFSTR("SerialNumber"))) value = gSerial;
+    else if (CFEqual(key, CFSTR("UniqueDeviceID"))) value = gUdid;
+    else if (CFEqual(key, CFSTR("InternationalMobileEquipmentIdentity"))) value = gImei;
     if (!value || !value[0]) return NULL;
     return CFStringCreateWithCString(kCFAllocatorDefault, value, kCFStringEncodingUTF8);
 }
+
+// ключі MobileGestalt, за якими ведеться лог — щоб не засмічувати файл
+// сотнями інших, не пов'язаних з ідентифікацією пристрою, запитів
+static NSSet<NSString *> *gLoggedGestaltKeys;
 
 static CFTypeRef (*orig_MGCopyAnswer_internal)(CFStringRef, uint32_t *);
 
 static CFTypeRef hooked_MGCopyAnswer_internal(CFStringRef key, uint32_t *type) {
     CFTypeRef fake = spoofedGestalt(key);
+    if (key) {
+        NSString *keyStr = (__bridge NSString *)key;
+        if ([gLoggedGestaltKeys containsObject:keyStr]) {
+            DPLog(@"[DeviceProfile] MobileGestalt(%@) -> %@", keyStr,
+                  fake ? @"ПІДМІНЕНО" : @"оригінал (не підмінюється)");
+        }
+    }
     return fake ?: orig_MGCopyAnswer_internal(key, type);
 }
 
@@ -133,6 +218,25 @@ static void hookMobileGestalt(void) {
     target = ptrauth_sign_unauthenticated(target, ptrauth_key_function_pointer, 0);
 #endif
     MSHookFunction(target, (void *)hooked_MGCopyAnswer_internal, (void **)&orig_MGCopyAnswer_internal);
+}
+
+// getifaddrs: так читають MAC-адресу мережевих інтерфейсів (en0 тощо)
+static int (*orig_getifaddrs)(struct ifaddrs **);
+
+static int hooked_getifaddrs(struct ifaddrs **ifap) {
+    int result = orig_getifaddrs(ifap);
+    if (result == 0 && ifap && gMacValid) {
+        for (struct ifaddrs *ifa = *ifap; ifa; ifa = ifa->ifa_next) {
+            if (ifa->ifa_addr && ifa->ifa_addr->sa_family == AF_LINK) {
+                struct sockaddr_dl *sdl = (struct sockaddr_dl *)ifa->ifa_addr;
+                if (sdl->sdl_alen == 6) {
+                    memcpy(LLADDR(sdl), gMacBytes, 6);
+                    DPLog(@"[DeviceProfile] getifaddrs(%s) MAC -> ПІДМІНЕНО", ifa->ifa_name ?: "?");
+                }
+            }
+        }
+    }
+    return result;
 }
 
 // SystemVersion.plist
@@ -200,6 +304,18 @@ static CFDictionaryRef hooked_CFCopySystemVersionDictionary(void) {
     return [ProfileManager sharedManager].isSpoofing ? @"iPhone" : %orig;
 }
 
+- (NSUUID *)identifierForVendor {
+    if ([ProfileManager sharedManager].isSpoofing && gIdfvString.length) {
+        NSUUID *fake = [[NSUUID alloc] initWithUUIDString:gIdfvString];
+        if (fake) {
+            DPLog(@"[DeviceProfile] identifierForVendor -> ПІДМІНЕНО");
+            return fake;
+        }
+    }
+    DPLog(@"[DeviceProfile] identifierForVendor -> оригінал (не підмінюється)");
+    return %orig;
+}
+
 %end
 
 %hook NSProcessInfo
@@ -245,7 +361,7 @@ static CFDictionaryRef hooked_CFCopySystemVersionDictionary(void) {
         ProfileManager *manager = [ProfileManager sharedManager];
         if (![manager.selectedApps containsObject:bundleID]) return;
         if (!manager.isSpoofing) {
-            NSLog(@"[DeviceProfile] %@: спуфінг вимкнено", bundleID);
+            DPLog(@"[DeviceProfile] %@: спуфінг вимкнено", bundleID);
             return;
         }
 
@@ -261,6 +377,35 @@ static CFDictionaryRef hooked_CFCopySystemVersionDictionary(void) {
         }
         strlcpy(gName, [ProfileManager modelNames][manager.selectedModel].UTF8String ?: "", sizeof(gName));
 
+        // ідентифікатори — підмінюються лише ті поля, що не залишені порожніми
+        strlcpy(gSerial, manager.serialNumber.UTF8String ?: "", sizeof(gSerial));
+        strlcpy(gUdid, manager.udid.UTF8String ?: "", sizeof(gUdid));
+        strlcpy(gImei, manager.imei.UTF8String ?: "", sizeof(gImei));
+        gIdfvString = manager.idfv.length ? [manager.idfv copy] : nil;
+
+        gMacValid = NO;
+        if (manager.macAddress.length) {
+            NSArray<NSString *> *octets = [manager.macAddress componentsSeparatedByString:@":"];
+            if (octets.count == 6) {
+                uint8_t parsed[6];
+                BOOL ok = YES;
+                for (int i = 0; i < 6; i++) {
+                    unsigned value = 0;
+                    if (![[NSScanner scannerWithString:octets[i]] scanHexInt:&value]) { ok = NO; break; }
+                    parsed[i] = (uint8_t)value;
+                }
+                if (ok) {
+                    memcpy(gMacBytes, parsed, 6);
+                    gMacValid = YES;
+                }
+            }
+        }
+
+        gLoggedGestaltKeys = [NSSet setWithArray:@[
+            @"ProductType", @"HWModelStr", @"ProductVersion", @"BuildVersion", @"marketing-name",
+            @"SerialNumber", @"UniqueDeviceID", @"InternationalMobileEquipmentIdentity"
+        ]];
+
         hookMobileGestalt();
         void *versionSymbol = dlsym(RTLD_DEFAULT, "_CFCopySystemVersionDictionary");
         if (versionSymbol) {
@@ -274,8 +419,15 @@ static CFDictionaryRef hooked_CFCopySystemVersionDictionary(void) {
         MSHookFunction((void *)IORegistryEntryCreateCFProperty,
                        (void *)hooked_IORegistryEntryCreateCFProperty,
                        (void **)&orig_IORegistryEntryCreateCFProperty);
+        MSHookFunction((void *)getifaddrs, (void *)hooked_getifaddrs, (void **)&orig_getifaddrs);
         %init;
 
-        NSLog(@"[DeviceProfile] активний у %@: %s, iOS %s (%s)", bundleID, gModel, gVersion, gBuild);
+        DPLog(@"[DeviceProfile] активний у %@: модель=%s, iOS %s (%s)", bundleID, gModel, gVersion, gBuild);
+        DPLog(@"[DeviceProfile] ідентифікатори: серійний=%s, UDID=%s, IDFV=%@, IMEI=%s, MAC=%s",
+              gSerial[0] ? "задано" : "не підмінюється",
+              gUdid[0] ? "задано" : "не підмінюється",
+              gIdfvString.length ? @"задано" : @"не підмінюється",
+              gImei[0] ? "задано" : "не підмінюється",
+              gMacValid ? "задано" : "не підмінюється");
     }
 }
