@@ -92,6 +92,11 @@ static NSString *const kProfilePath = @"/var/jb/var/mobile/Library/Preferences/c
         _selectedVersion = kDefaultVersion;
         _isSpoofing = NO;
         _selectedApps = @[];
+        _serialNumber = @"";
+        _udid = @"";
+        _idfv = @"";
+        _imei = @"";
+        _macAddress = @"";
         [self loadProfile];
     }
     return self;
@@ -103,6 +108,12 @@ static NSString *const kProfilePath = @"/var/jb/var/mobile/Library/Preferences/c
 
 - (NSString *)selectedBuild {
     return [ProfileManager versionBuilds][self.selectedVersion];
+}
+
+// Повертає рядок із профілю лише якщо він справді NSString; інакше - defaultValue.
+static NSString *DPStringOrDefault(NSDictionary *profile, NSString *key, NSString *defaultValue) {
+    id value = profile[key];
+    return [value isKindOfClass:[NSString class]] ? value : defaultValue;
 }
 
 - (void)loadProfile {
@@ -128,15 +139,28 @@ static NSString *const kProfilePath = @"/var/jb/var/mobile/Library/Preferences/c
     if ([apps isKindOfClass:[NSArray class]]) {
         self.selectedApps = apps;
     }
+
+    self.serialNumber = DPStringOrDefault(profile, @"serial", @"");
+    self.udid = DPStringOrDefault(profile, @"udid", @"");
+    self.idfv = DPStringOrDefault(profile, @"idfv", @"");
+    self.imei = DPStringOrDefault(profile, @"imei", @"");
+    self.macAddress = DPStringOrDefault(profile, @"mac", @"");
 }
 
 - (void)saveProfile {
-    NSDictionary *profile = @{
-        @"model": self.selectedModel,
-        @"version": self.selectedVersion,
+    NSMutableDictionary *profile = [NSMutableDictionary dictionaryWithDictionary:@{
+        @"model": self.selectedModel ?: kDefaultModel,
+        @"version": self.selectedVersion ?: kDefaultVersion,
         @"spoofing": @(self.isSpoofing),
-        @"apps": self.selectedApps
-    };
+        @"apps": self.selectedApps ?: @[]
+    }];
+
+    // Ніколи не передавати nil у writeToFile — це аварійно завершить програму.
+    profile[@"serial"] = self.serialNumber ?: @"";
+    profile[@"udid"] = self.udid ?: @"";
+    profile[@"idfv"] = self.idfv ?: @"";
+    profile[@"imei"] = self.imei ?: @"";
+    profile[@"mac"] = self.macAddress ?: @"";
 
     [[NSFileManager defaultManager] createDirectoryAtPath:[kProfilePath stringByDeletingLastPathComponent]
                               withIntermediateDirectories:YES
@@ -152,8 +176,12 @@ static NSString *const kProfilePath = @"/var/jb/var/mobile/Library/Preferences/c
     self.selectedModel = kDefaultModel;
     self.selectedVersion = kDefaultVersion;
     self.isSpoofing = NO;
+    self.serialNumber = @"";
+    self.udid = @"";
+    self.idfv = @"";
+    self.imei = @"";
+    self.macAddress = @"";
     [self saveProfile];
 }
 
 @end
-
