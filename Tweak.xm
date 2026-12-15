@@ -8,6 +8,7 @@
 #import <errno.h>
 #import <string.h>
 #import <dlfcn.h>
+#import <sys/socket.h>
 #import <ifaddrs.h>
 #import <net/if_dl.h>
 #import <WebKit/WebKit.h>
